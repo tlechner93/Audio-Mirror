@@ -5,8 +5,10 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "vendor": "cp node_modules/@capacitor/core/dist/index.js js/vendor/capacitor-core.js",
     "build:web": "rm -rf www && mkdir -p www && cp -r index.html styles.css manifest.webmanifest sw.js icon.svg icon-192.png icon-512.png js fonts www/",
-    "build:apk": "npm run build:web && npx cap sync android && cd android && ./gradlew assembleRelease"
+    "build:apk": "npm run build:web && npx cap sync android && cd android && ./gradlew assembleRelease",
+    "test:android": "node tests/android-bridge.e2e.cjs"
   },
   "dependencies": {
     "@capacitor-community/bluetooth-le": "^9.0.0",

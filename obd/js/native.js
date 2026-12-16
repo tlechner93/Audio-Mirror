@@ -1,10 +1,14 @@
 // Bridges to Android when running as the installed app (Capacitor).
 // In a browser none of this is used and the web APIs are used instead.
 
-const cap = typeof window !== 'undefined' ? window.Capacitor : undefined;
-export const isNative = !!cap?.isNativePlatform?.();
+// Capacitor's core library (MIT), copied from @capacitor/core so the app needs no
+// bundler. On a phone it talks to the native layer; in a browser it does nothing here.
+import { Capacitor, registerPlugin, CapacitorHttp } from './vendor/capacitor-core.js';
 
-const plugin = (name) => (isNative ? cap.registerPlugin(name) : null);
+export const isNative = Capacitor.isNativePlatform();
+export const NativeHttp = isNative ? CapacitorHttp : null;
+
+const plugin = (name) => (isNative ? registerPlugin(name) : null);
 export const BluetoothLe = plugin('BluetoothLe');
 const KeepAwake = plugin('KeepAwake');
 const ForegroundService = plugin('ForegroundService');

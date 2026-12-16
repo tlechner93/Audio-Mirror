@@ -1,10 +1,10 @@
 // Offline support: the app shell is cached so it opens in a car park with no signal.
-const CACHE = 'obd-mirror-v2';
+const CACHE = 'obd-mirror-v3';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'js/app.js', 'js/elm327.js', 'js/pids.js', 'js/diagnostics.js', 'js/mode06.js', 'js/dtc-db.js',
   'js/transports.js', 'js/simulator.js', 'js/recorder.js', 'js/analysis.js', 'js/charts.js',
-  'js/store.js', 'js/units.js', 'js/sync.js', 'js/native.js',
+  'js/store.js', 'js/units.js', 'js/sync.js', 'js/native.js', 'js/vendor/capacitor-core.js',
   'fonts/fonts.css', 'fonts/Saira.woff2', 'fonts/SourceSans3.woff2', 'fonts/SourceSans3-italic.woff2', 'fonts/JetBrainsMono.woff2',
 ];
 

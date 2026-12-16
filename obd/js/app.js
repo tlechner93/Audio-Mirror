@@ -841,3 +841,4 @@ function init() {
 }
 
 init();
+window.__appStarted = true;

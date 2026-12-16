@@ -5,15 +5,14 @@
 // is going to the local network (targetAddressSpace), and asks you once for
 // permission to "access devices on your local network".
 
-import { isNative } from './native.js';
+import { isNative, NativeHttp } from './native.js';
 
 const TIMEOUT_MS = 5000;
 
 // In the installed app, requests go through Android's own HTTP stack, which may
 // talk plain http on the home network (the app allows that in its manifest).
 async function nativeRequest(url, { method, headers, body }, timeout) {
-  const http = window.Capacitor.registerPlugin('CapacitorHttp');
-  const call = http.request({ url, method, headers, data: body ? JSON.parse(body) : undefined, connectTimeout: timeout, readTimeout: timeout });
+  const call = NativeHttp.request({ url, method, headers, data: body ? JSON.parse(body) : undefined, connectTimeout: timeout, readTimeout: timeout });
   const timer = new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('timeout'), { name: 'AbortError' })), timeout + 2000));
   const r = await Promise.race([call, timer]);
   return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => (typeof r.data === 'string' ? JSON.parse(r.data) : r.data) };

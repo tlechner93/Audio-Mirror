@@ -318,3 +318,9 @@ dialog p { color: var(--muted); }
   body { padding: 0; }
   .chart, .finding, .kpi { break-inside: avoid; }
 }
+
+.fatal {
+  position: fixed; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); z-index: 50;
+  background: var(--panel-2); border: 1px solid var(--critical); color: var(--text);
+  border-radius: 8px; padding: 12px 14px; font-size: .9rem; box-shadow: var(--shadow);
+}

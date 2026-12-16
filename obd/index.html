@@ -159,6 +159,25 @@
 </dialog>
 <div id="toast" class="toast" role="status" hidden></div>
 
+<script>
+  // If anything breaks, say so on screen instead of leaving dead buttons.
+  (function () {
+    function show(msg) {
+      var el = document.getElementById('fatal');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'fatal';
+        el.className = 'fatal';
+        document.body.appendChild(el);
+      }
+      el.textContent = 'Something went wrong: ' + msg + ' (please send this message to support)';
+    }
+    window.addEventListener('error', function (e) { show(e.message || String(e.error)); });
+    window.addEventListener('unhandledrejection', function (e) { var r = e.reason; show((r && r.message) || String(r)); });
+    window.__appStarted = false;
+    setTimeout(function () { if (!window.__appStarted) show('the app did not start'); }, 8000);
+  })();
+</script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
