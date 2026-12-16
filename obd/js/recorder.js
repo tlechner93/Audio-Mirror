@@ -3,10 +3,11 @@
 import { PID_BY_KEY } from './pids.js';
 
 // Read every loop (sub-second): what changes quickly.
-const FAST = ['rpm', 'speed', 'load', 'throttle', 'maf', 'map', 'fuelRate', 'o2b1s1', 'o2b1s2'];
+const FAST = ['rpm', 'speed', 'load', 'throttle', 'maf', 'map', 'fuelRate', 'o2b1s1', 'o2b1s2', 'afLambda1', 'lambda1'];
 // Read every few loops: what changes slowly.
 const SLOW = ['coolant', 'iat', 'stft1', 'ltft1', 'stft2', 'ltft2', 'fuelSys', 'timing', 'ecuVolt', 'fuelLevel',
-  'oilTemp', 'ambient', 'baro', 'catB1S1', 'lambdaCmd', 'fuelRail', 'fuelPress', 'absLoad', 'pedalD', 'runTime'];
+  'oilTemp', 'ambient', 'baro', 'catB1S1', 'lambdaCmd', 'fuelRail', 'fuelPress', 'absLoad', 'pedalD', 'runTime',
+  'catB1S2', 'evapPurge', 'evapVp', 'relThrottle', 'throttleCmd', 'o2TrimS1', 'o2TrimL1', 'fuelRailAbs', 'torqueActual'];
 
 export class Recorder {
   constructor(elm, { onSample = () => {}, onState = () => {}, onCheckpoint = () => {}, checkpointMs = 15000, log = () => {}, now = () => Date.now(), slowEvery = 4 } = {}) {

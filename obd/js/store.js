@@ -50,7 +50,7 @@ const SETTINGS_KEY = 'obd-mirror-settings';
 export const DEFAULT_SETTINGS = {
   units: 'imperial', fuelPrice: null, displacement: 2.0, fuel: 'auto',
   autoRecord: true, wakeLock: true, customService: '', theme: 'dark',
-  pcAddress: '', pcToken: '',
+  pcAddress: '', pcToken: '', car: 'auto',
 };
 export function loadSettings() {
   try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; } catch { return { ...DEFAULT_SETTINGS }; }

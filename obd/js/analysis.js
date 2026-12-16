@@ -198,6 +198,8 @@ function electrical(rows, s, add) {
 // Narrowband O2 sensors swing between ~0.1 V (lean) and ~0.9 V (rich).
 // Upstream should switch briskly; downstream (after the catalyst) should stay steady.
 function oxygen(rows, s, add) {
+  const wideKey = ['afLambda1', 'lambda1'].find((k) => rows.some((r) => r[k] != null));
+  if (wideKey && !rows.some((r) => r.o2b1s1 != null)) { widebandOxygen(rows, s, add, wideKey); return; }
   const cruise = rows.filter((r) => r.rpm > 1200 && (r.coolant == null || r.coolant > 70) && (r.fuelSys == null || r.fuelSys === 2) && r.o2b1s1 != null);
   if (cruise.length < 30) return;
   // Count crossings of 0.45 V only within continuous stretches of cruising.
@@ -239,6 +241,38 @@ function oxygen(rows, s, add) {
     else if (ratio > 0.35) add('info', 'Emissions', 'Catalytic converter: keep an eye on it', `Downstream sensor activity is ${Math.round(ratio * 100)}% of upstream. Healthy converters are usually well under 30%.`);
     else add('ok', 'Emissions', 'Catalytic converter looks healthy', `Downstream O2 sensor stayed steady (${Math.round(ratio * 100)}% of upstream activity).`);
   }
+}
+
+// Cars like the Honda Accord use a wideband air-fuel sensor upstream: it reports the
+// mixture directly (lambda 1.00 = ideal) instead of switching. The catalyst is then
+// judged from the downstream sensor alone, which should stay steady.
+function widebandOxygen(rows, s, add, key) {
+  const cruise = rows.filter((r) => r.rpm > 1200 && (r.coolant == null || r.coolant > 70) && (r.fuelSys == null || r.fuelSys === 2) && r[key] > 0.5 && r[key] < 1.6);
+  if (cruise.length < 30) return;
+  const lam = cruise.reduce((a, r) => a + r[key], 0) / cruise.length;
+  s.o2 = { upLambda: lam };
+  if (lam < 0.96) add('warn', 'Emissions', 'Mixture rich while cruising', `The air-fuel sensor averaged λ ${lam.toFixed(3)} with a warm engine (ideal is 1.00). Rich running wastes fuel and can damage the catalytic converter: look for leaking injectors, high fuel pressure or a faulty air-fuel sensor.`);
+  else if (lam > 1.04) add('warn', 'Emissions', 'Mixture lean while cruising', `The air-fuel sensor averaged λ ${lam.toFixed(3)} with a warm engine (ideal is 1.00). Check the fuel trims finding above; vacuum leaks and weak fuel delivery are the usual causes.`);
+  else add('ok', 'Emissions', 'Air-fuel sensor on target', `Averaged λ ${lam.toFixed(3)} while cruising warm (ideal 1.00).`);
+
+  const down = cruise.filter((r) => r.o2b1s2 != null);
+  if (down.length < 30) return;
+  let span = 0; let flips = 0; let prev;
+  for (let i = 0; i < down.length; i++) {
+    const gap = i ? down[i].t - down[i - 1].t : Infinity;
+    if (gap > 3000) prev = undefined; else span += gap / 1000;
+    const hi = down[i].o2b1s2 > 0.45;
+    if (prev !== undefined && hi !== prev) flips++;
+    prev = hi;
+  }
+  if (span < 60 || down.length / span < 1) return; // too few readings to see switching
+  const perMin = (flips / span) * 60;
+  const avg = down.reduce((a, r) => a + r.o2b1s2, 0) / down.length;
+  s.o2.downSwitchesPerMin = perMin;
+  s.o2.downAvg = avg;
+  if (perMin > 10) add('warn', 'Emissions', 'Catalytic converter may be wearing out', `The O2 sensor after the converter switched ${perMin.toFixed(0)} times a minute while cruising. A healthy converter keeps it steady (around 0.6–0.8 V). Check the catalyst self-test in a full scan; this is the road to P0420.`);
+  else if (perMin > 5) add('info', 'Emissions', 'Catalytic converter: keep an eye on it', `The sensor after the converter switched ${perMin.toFixed(0)} times a minute. Healthy converters are usually steadier than that.`);
+  else add('ok', 'Emissions', 'Catalytic converter looks healthy', `The sensor after the converter stayed steady (average ${avg.toFixed(2)} V, ${perMin.toFixed(1)} switches a minute).`);
 }
 
 function driving(s, add, diesel) {

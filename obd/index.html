@@ -90,6 +90,7 @@
     <div class="cta">
       <button class="btn" id="btn-scan" type="button" disabled>Run full scan</button>
       <button class="btn ghost danger" id="btn-clear" type="button" disabled>Clear codes…</button>
+      <button class="btn ghost" id="btn-probe" type="button" disabled>Deep module probe…</button>
     </div>
     <p class="note" id="scan-note">Connect to the car first.</p>
     <div id="scan-result"></div>
@@ -105,6 +106,9 @@
       </label>
       <label>Fuel price <small class="muted">per gallon or litre, for trip cost</small>
         <input name="fuelPrice" type="number" step="0.01" min="0" inputmode="decimal" placeholder="e.g. 3.49">
+      </label>
+      <label>Car <small class="muted">adds model-specific codes, modules and known issues</small>
+        <select name="car"><option value="auto">Detect from VIN</option><option value="honda-accord-2008-24">Honda Accord 2.4 L (2008–2012)</option><option value="none">Generic OBD2 only</option></select>
       </label>
       <label>Engine size (litres) <small class="muted">only used when the car has no airflow sensor</small>
         <input name="displacement" type="number" step="0.1" min="0.6" max="8" inputmode="decimal">

@@ -401,9 +401,10 @@ const P_AREAS = {
   B: 'Hybrid propulsion', C: 'Hybrid propulsion',
 };
 
-export function describeDtc(code) {
+// profile: the car's profile from cars.js, for manufacturer codes and model-specific advice.
+export function describeDtc(code, profile = null) {
   const generic = code[1] === '0' || (code[0] === 'P' && code[1] === '2') || (code[0] === 'U' && code[1] === '0');
-  const desc = DTC_DESCRIPTIONS[code];
+  const desc = profile?.codes?.[code] ?? DTC_DESCRIPTIONS[code];
   const area = code[0] === 'P' ? P_AREAS[code[2]] : null;
   return {
     code,
@@ -412,6 +413,6 @@ export function describeDtc(code) {
     description: desc ?? (generic
       ? `${SYSTEMS[code[0]]} code${area ? ` — ${area}` : ''} (not in this app's library)`
       : `Manufacturer-specific ${SYSTEMS[code[0]].toLowerCase()} code${area ? ` — ${area}` : ''}. Look this up for your make.`),
-    details: DTC_DETAILS[code] ?? null,
+    details: profile?.details?.[code] ?? DTC_DETAILS[code] ?? null,
   };
 }

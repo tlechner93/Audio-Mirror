@@ -5,6 +5,11 @@
 // something to show: a slightly lean bank 1 (stored P0171), an occasional
 // cylinder 2 misfire (pending P0302), and a tired catalytic converter.
 
+const ACCORD_SUPPORTED = [
+  0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x13, 0x15,
+  0x1c, 0x1f, 0x21, 0x2e, 0x2f, 0x30, 0x31, 0x33, 0x34, 0x3c, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x49, 0x4a, 0x4c,
+];
+
 const SUPPORTED = [
   0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x14, 0x15,
   0x1c, 0x1f, 0x21, 0x2f, 0x30, 0x31, 0x33, 0x3c, 0x42, 0x44, 0x46, 0x49, 0x4c, 0x4d, 0x4e, 0x51,
@@ -16,7 +21,12 @@ const PROFILE = [
 ];
 
 export class SimulatedCar {
-  constructor({ now = () => Date.now(), driveSeconds = 360, warmupScale = 1, seed = 1 } = {}) {
+  constructor({ now = () => Date.now(), driveSeconds = 360, warmupScale = 1, seed = 1, model = 'demo' } = {}) {
+    // model 'accord2008': a 2008 Honda Accord 2.4 with a wideband upstream sensor and
+    // other modules (stability control with a stored code, airbags, gauges) to scan.
+    this.model = model;
+    this.supported = model === 'accord2008' ? ACCORD_SUPPORTED : SUPPORTED;
+    this.vin = model === 'accord2008' ? '1HGCP26388A012345' : '1HGCM82633A004352';
     this.now = now;
     this.start = now();
     this.driveSeconds = driveSeconds;
@@ -86,6 +96,14 @@ export class SimulatedCar {
       case 0x11: return b1((s.throttle * 255) / 100);
       case 0x14: return [clamp(Math.round(s.o2up * 200)), 0xff];
       case 0x15: return [clamp(Math.round(s.o2down * 200)), 0xff];
+      case 0x13: return [0x03];
+      case 0x34: { const lam = s.closedLoop ? 1 + (s.o2up > 0.45 ? -0.012 : 0.012) + (this.rand() - 0.5) * 0.01 : 1.1; const n = Math.round(lam * 32768); return [n >> 8, n & 255, 0x80, 0x00]; }
+      case 0x2e: return b1(s.closedLoop ? 30 * 2.55 : 0);
+      case 0x41: return [0x00, 0x07, 0x65, 0x21];
+      case 0x43: return b2(s.load * 255 / 100);
+      case 0x45: return b1((s.throttle - 10) * 2.55);
+      case 0x47: return b1((s.throttle + 20) * 2.55);
+      case 0x4a: return b1((s.throttle * 0.7 * 255) / 100);
       case 0x1c: return [1];
       case 0x1f: return b2(s.engineOn ? s.t - 3 : 0);
       case 0x21: return b2(this.cleared ? 0 : 37);
@@ -117,6 +135,8 @@ export class SimulatorTransport {
     this.dataCbs = [];
     this.dcCbs = [];
     this.searched = false;
+    this.proto = 6;
+    this.header = '7DF';
   }
 
   onData(cb) { this.dataCbs.push(cb); }
@@ -158,6 +178,9 @@ export class SimulatorTransport {
     if (cmd === 'ATDPN') return 'A6';
     if (cmd === 'ATDP') return 'AUTO, ISO 15765-4 (CAN 11/500)';
     if (cmd === 'ATRV') { car.step(); return `${car.voltage.toFixed(1)}V`; }
+    if (cmd.startsWith('ATSP')) { this.proto = parseInt(cmd.slice(4), 16) || 6; if (this.proto !== 7) this.header = '7DF'; return 'OK'; }
+    if (cmd.startsWith('ATSH')) { this.header = cmd.slice(4); return 'OK'; }
+    if (this.proto === 7 && !cmd.startsWith('AT')) return this.moduleReply(cmd);
     if (cmd.startsWith('AT')) return 'OK';
 
     const mode = parseInt(cmd.slice(0, 2), 16);
@@ -168,7 +191,7 @@ export class SimulatorTransport {
     if (mode === 0x01) {
       const pid = parseInt(arg.slice(0, 2), 16);
       if (pid % 0x20 === 0) {
-        const bits = bitmap(SUPPORTED, pid);
+        const bits = bitmap(car.supported, pid);
         return bits ? search + this.hex([0x41, pid, ...bits]) : 'NO DATA';
       }
       const bytes = car.pidBytes(pid);
@@ -188,7 +211,7 @@ export class SimulatorTransport {
     if (mode === 0x04) { car.cleared = true; return '44'; }
     if (mode === 0x09) {
       const pid = parseInt(arg.slice(0, 2), 16);
-      if (pid === 0x02) return this.multi([0x49, 0x02, 0x01, ...ascii('1HGCM82633A004352')]);
+      if (pid === 0x02) return this.multi([0x49, 0x02, 0x01, ...ascii(car.vin)]);
       if (pid === 0x0a) return this.multi([0x49, 0x0a, 0x01, ...ascii('ECM-EngineControl'), 0, 0, 0]);
       if (pid === 0x04) return this.multi([0x49, 0x04, 0x01, ...ascii('37805RAAA620'), 0, 0, 0, 0]);
       return 'NO DATA';
@@ -206,7 +229,31 @@ export class SimulatorTransport {
       for (const [m, tid, uas, v, lo, hi] of rows) bytes.push(m, tid, uas, v >> 8, v & 255, lo >> 8, lo & 255, hi >> 8, hi & 255);
       return this.multi(bytes);
     }
+    if (this.header !== '7DF') return 'NO DATA'; // enhanced requests to the engine computer: not simulated
     return '?';
+  }
+
+  // Other modules on a simulated 2008 Accord, at Honda's 29-bit addresses 18DAxxF1.
+  moduleReply(cmd) {
+    if (this.car.model !== 'accord2008') return 'NO DATA';
+    const addr = this.header.replace(/^18/, '').slice(2, 4);
+    const id = (s) => [...s].map((c) => c.charCodeAt(0));
+    const modules = {
+      28: { // stability control / ABS: speaks UDS, has a stored wheel-speed-sensor code
+        '3E00': [0x7e, 0x00], '22F190': [0x7f, 0x22, 0x31], '22F112': [0x62, 0xf1, 0x12, ...id('57114-TA0-A030')],
+        '1902FF': [0x59, 0x02, 0xff, 0x40, 0x35, 0x00, 0x08, 0x00, 0x00, 0x00, 0x50],
+        '220101': [0x62, 0x01, 0x01, 0x00, 0x48, 0x00, 0x49],
+      },
+      53: { // airbags: KWP2000 only, no codes
+        '3E00': [0x7e, 0x00], '1902FF': [0x7f, 0x19, 0x11], '1800FF00': [0x58, 0x00], '1A90': [0x5a, 0x90, ...id(this.car.vin)],
+        '1A87': [0x5a, 0x87, ...id('77960-TA0-A810')], '2101': [0x61, 0x01, 0x12, 0x34],
+      },
+      60: { '3E00': [0x7e, 0x00], '22F190': [0x62, 0xf1, 0x90, ...id(this.car.vin)], '1902FF': [0x59, 0x02, 0xff] },
+    }[addr];
+    if (!modules) return 'NO DATA';
+    const reply = modules[cmd];
+    if (reply) return this.multi([...reply]);
+    return this.hex([0x7f, parseInt(cmd.slice(0, 2), 16), cmd.startsWith('21') || cmd.startsWith('22') ? 0x31 : 0x11]);
   }
 }
 

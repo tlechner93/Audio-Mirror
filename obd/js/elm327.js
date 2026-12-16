@@ -101,7 +101,27 @@ export class Elm327 {
 
   // Send a raw command and return the raw text reply (without the prompt).
   send(cmd, timeoutMs = this.timeoutMs) {
-    const run = () => new Promise((resolve, reject) => {
+    return this.#enqueue(() => this.#transact(cmd, timeoutMs));
+  }
+
+  // Run several commands with nothing else in between (e.g. while the adapter is
+  // switched to another module's address). Other callers wait until fn finishes.
+  exclusive(fn) {
+    const io = {
+      send: (cmd, timeoutMs = this.timeoutMs) => this.#transact(cmd, timeoutMs),
+      query: async (cmd, timeoutMs = this.timeoutMs) => parseResponse(await this.#transact(cmd, timeoutMs)),
+    };
+    return this.#enqueue(() => fn(io));
+  }
+
+  #enqueue(run) {
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => {});
+    return p;
+  }
+
+  #transact(cmd, timeoutMs) {
+    return new Promise((resolve, reject) => {
       this.buffer = '';
       const timer = setTimeout(() => {
         this.pending = null;
@@ -112,9 +132,6 @@ export class Elm327 {
       this.log('tx', cmd);
       this.transport.write(cmd + '\r').catch((e) => { clearTimeout(timer); this.pending = null; reject(e); });
     });
-    const p = this.queue.then(run, run);
-    this.queue = p.catch(() => {});
-    return p;
   }
 
   async query(cmd, timeoutMs) {

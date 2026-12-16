@@ -324,3 +324,9 @@ dialog p { color: var(--muted); }
   background: var(--panel-2); border: 1px solid var(--critical); color: var(--text);
   border-radius: 8px; padding: 12px 14px; font-size: .9rem; box-shadow: var(--shadow);
 }
+
+/* Other modules (ABS, airbags...) in the deep scan */
+.panel.module { margin-bottom: 10px; }
+.panel.module h3 { margin: 0 0 8px; font-size: 1rem; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.panel.module .tag { font-family: var(--f-mono); font-size: .66rem; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.code-card .code .muted { font-size: .8em; font-weight: 400; }

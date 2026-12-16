@@ -11,6 +11,8 @@ import { lineChart, createChartGroup, barList, downsample } from './charts.js';
 import * as store from './store.js';
 import { setUnits, convert, convertUnit, show, num, duration, clock, unitLabel, isImperial } from './units.js';
 import { syncAll, pingPc } from './sync.js';
+import { profileFor, profileLabel } from './cars.js';
+import { scanModules, deepProbe } from './modules.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -99,7 +101,7 @@ async function connectInner(kind, device) {
   };
   setLink('busy', 'CONNECTING');
   try {
-    const transport = kind === 'demo' ? new SimulatorTransport({ latency: 30, driveSeconds: Number(new URLSearchParams(location.search).get('demo-seconds')) || 420 })
+    const transport = kind === 'demo' ? new SimulatorTransport({ latency: 30, model: new URLSearchParams(location.search).get('demo-car') ?? 'accord2008', driveSeconds: Number(new URLSearchParams(location.search).get('demo-seconds')) || 420 })
       : kind === 'serial' ? new SerialTransport({ log })
         : isNative ? new NativeBleTransport({ log, deviceId: device?.id, name: device?.name })
           : new BleTransport({ log, device, extraServices: [state.settings.customService.trim().toLowerCase()] });
@@ -116,6 +118,8 @@ async function connectInner(kind, device) {
     state.vehicle = { adapter: transport.label, elmVersion: info.version, protocol: info.protocolName, supported: info.supported };
     try { Object.assign(state.vehicle, await readVehicleInfo(elm)); } catch { /* optional */ }
     if (elm.supported.has(0x51)) state.vehicle.fuelType = await elm.readPid(0x51).catch(() => undefined);
+    state.profile = profileFor(state.vehicle, state.settings.car);
+    if (state.profile) { state.vehicle.profile = state.profile.id; state.vehicle.model = profileLabel(state.profile); }
     steps.querySelector('li:not(.done)')?.classList.add('done');
     log('info', `Adapter ${info.version}; protocol ${info.protocolName}; ${info.supported.length} PIDs supported`);
     if (kind === 'ble' && transport.device) localStorage.setItem('obd-last-ble', JSON.stringify({ id: transport.device.id, name: transport.device.name ?? transport.label }));
@@ -143,8 +147,9 @@ function onConnected() {
   $('#connect-panel').hidden = true;
   $('#live-panel').hidden = false;
   const v = state.vehicle;
-  $('#vehicle-id').textContent = v.vin ? `VIN ${v.vin}` : v.adapter;
+  $('#vehicle-id').textContent = v.model ? `${v.model}${v.vin ? ` · VIN ${v.vin}` : ''}` : v.vin ? `VIN ${v.vin}` : v.adapter;
   $('#vehicle-proto').textContent = `${v.protocol} · ${v.supported.length} sensors`;
+  $('#btn-probe').disabled = false;
   $('#btn-scan').disabled = false;
   $('#btn-clear').disabled = false;
   $('#scan-note').textContent = 'Takes 20–60 seconds. Leave the ignition on.';
@@ -236,6 +241,7 @@ const GAUGES = [
   { key: 'fuelLevel', label: 'Fuel level', unit: '%', max: 100 },
   { key: 'timing', label: 'Timing', unit: '°', digits: 1 },
   { key: 'o2b1s1', label: 'O2 up B1', unit: 'V', digits: 2 },
+  { key: 'afLambda1', label: 'Air-fuel (λ)', digits: 3 },
   { key: 'o2b1s2', label: 'O2 down B1', unit: 'V', digits: 2 },
   { key: 'oilTemp', label: 'Oil', kind: 'temp' },
 ];
@@ -346,7 +352,7 @@ async function analyseAndSave(trip, samples) {
   const history = (await store.all('trips')).filter((t) => t.status === 'complete' && t.id !== trip.id);
   const { summary, findings } = analyzeTrip(samples, {
     vehicle: trip.vehicle, dtcStart: trip.dtcStart, dtcEnd: trip.dtcEnd, misfires: trip.misfires,
-    history, settings: { ...state.settings, fuel: state.settings.fuel === 'auto' ? undefined : state.settings.fuel },
+    history, settings: { ...state.settings, displacement: profileFor(trip.vehicle, state.settings.car)?.displacement ?? state.settings.displacement, fuel: state.settings.fuel === 'auto' ? undefined : state.settings.fuel },
   });
   trip.summary = summary;
   trip.findings = findings;
@@ -559,8 +565,8 @@ function download(name, text, type) {
 const fileStamp = (ms) => new Date(ms).toISOString().slice(0, 16).replace(/[:T]/g, '-');
 
 // ------------------------------------------------------------------ diagnose
-function codeCard(code, kind) {
-  const d = describeDtc(code);
+function codeCard(code, kind, profile = state.profile) {
+  const d = describeDtc(code, profile);
   const det = d.details;
   return h('div', { class: 'code-card' },
     h('div', {}, h('span', { class: 'code' }, code), h('span', { class: 'tag' }, kind), det ? h('span', { class: `tag lv-${det.severity}` }, LEVEL_WORD[det.severity]) : null),
@@ -591,6 +597,10 @@ async function runScan() {
     scan.freeze = await readFreezeFrame(elm);
     progress('self-test results (mode 06)');
     scan.mode06 = await readMode06(elm);
+    if (state.profile) {
+      progress('other modules (ABS, airbags, gauges)');
+      scan.modules = await scanModules(elm, state.profile.modules, { onProgress: progress }).catch((e) => ({ error: explain(e), results: [] }));
+    }
     progress('battery and counters');
     scan.voltage = await elm.readVoltage();
     scan.counters = {};
@@ -599,6 +609,7 @@ async function runScan() {
       if (elm.supported.has(def.pid)) scan.counters[key] = await elm.readPid(def.pid).catch(() => undefined);
     }
     await store.put('scans', scan);
+    state.lastScan = scan;
     renderScan(scan);
     syncSoon();
   } catch (e) {
@@ -611,6 +622,7 @@ async function runScan() {
 function renderScan(scan) {
   const out = $('#scan-result');
   out.replaceChildren();
+  const profile = profileFor(scan.vehicle, state.settings.car);
   const mon = scan.monitor;
   const stored = scan.dtcs?.stored ?? []; const pending = scan.dtcs?.pending ?? []; const perm = scan.dtcs?.permanent ?? [];
   const lvl = mon?.mil || stored.length ? 'warn' : pending.length ? 'info' : 'ok';
@@ -628,7 +640,8 @@ function renderScan(scan) {
   out.append(h('h2', { class: 'section-title' }, 'Trouble codes'));
   const all = [...stored.map((c) => [c, 'stored']), ...pending.filter((c) => !stored.includes(c)).map((c) => [c, 'pending']), ...perm.filter((c) => !stored.includes(c) && !pending.includes(c)).map((c) => [c, 'permanent'])];
   if (!all.length) out.append(findingList([{ level: 'ok', system: 'Codes', title: 'No trouble codes', detail: 'No stored, pending or permanent codes from any module that answered.' }]));
-  for (const [c, kind] of all) out.append(codeCard(c, kind));
+  for (const [c, kind] of all) out.append(codeCard(c, kind, profile));
+  if (scan.modules) renderModules(out, scan.modules, profile);
 
   if (scan.freeze) {
     out.append(h('h2', { class: 'section-title' }, `Freeze frame for ${scan.freeze.dtc}`, h('span', { class: 'muted small' }, 'conditions at the moment the code set')));
@@ -665,13 +678,72 @@ function renderScan(scan) {
     out.append(h('p', { class: 'note' }, 'This car does not report self-test results in the standard format (pre-2008 or non-CAN).'));
   }
 
+  if (profile) {
+    out.append(h('h2', { class: 'section-title' }, `Known issues: ${profileLabel(profile)}`, h('span', { class: 'muted small' }, 'commonly reported by owners; the app cannot test these')));
+    out.append(findingList(profile.knownIssues.map((k) => ({ level: 'info', system: k.system, title: k.title, detail: k.detail }))));
+  }
+  if (scan.probe) renderProbe(out, scan.probe);
+
   const v = scan.vehicle ?? {};
   out.append(h('h2', { class: 'section-title' }, 'Vehicle'));
   out.append(h('div', { class: 'panel' }, h('dl', { class: 'kv' },
-    [['VIN', v.vin], ['Protocol', v.protocol], ['Adapter', `${v.adapter ?? ''} ${v.elmVersion ?? ''}`], ['Modules', v.ecuNames?.join(', ')],
+    [['Car', v.model], ['Engine', profile?.engine], ['VIN', v.vin], ['Protocol', v.protocol], ['Adapter', `${v.adapter ?? ''} ${v.elmVersion ?? ''}`], ['Modules', v.ecuNames?.join(', ')],
       ['Calibration', v.calibrationIds?.join(', ')], ['OBD standard', scan.counters?.obdStd != null ? formatValue('obdStd', scan.counters.obdStd) : null],
       ['Fuel', scan.counters?.fuelType != null ? formatValue('fuelType', scan.counters.fuelType) : null], ['Sensors supported', v.supported?.length]]
       .filter(([, x]) => x != null && x !== '').flatMap(([k, x]) => [h('dt', {}, k), h('dd', {}, String(x))]))));
+}
+
+function renderModules(out, mods, profile) {
+  const found = mods.results.filter((r) => r.present);
+  const quiet = mods.results.filter((r) => !r.present);
+  const codes = found.reduce((n, r) => n + (r.dtcs?.length ?? 0), 0);
+  out.append(h('h2', { class: 'section-title' }, 'Other modules', h('span', { class: `small lv-${codes ? 'warn' : 'ok'}` }, `${found.length} answered · ${codes} code${codes === 1 ? '' : 's'}`)));
+  if (mods.error || mods.adapterError) out.append(h('p', { class: 'note lv-warn' }, mods.error ?? `The adapter could not switch to other modules' addresses (${mods.adapterError}). Some cheap adapters only support the engine computer.`));
+  for (const r of found) {
+    out.append(h('div', { class: 'panel module' },
+      h('h3', {}, r.name, h('span', { class: 'tag' }, r.dtcProtocol ?? r.protocol ?? 'answered')),
+      r.ident.length ? h('dl', { class: 'kv' }, r.ident.flatMap((x) => [h('dt', {}, x.label), h('dd', { class: 'mono' }, x.value)])) : null,
+      r.dtcs == null ? null : r.dtcs.length ? null : h('p', { class: 'note lv-ok' }, 'No trouble codes.'),
+      ...r.notes.map((n) => h('p', { class: 'note' }, n))));
+    for (const d of r.dtcs ?? []) {
+      const card = codeCard(d.code, d.state, profile);
+      card.querySelector('h3').textContent = `${r.name}: ${card.querySelector('h3').textContent}`;
+      if (d.failure) card.querySelector('.code').append(h('span', { class: 'muted' }, `-${d.failure}`));
+      out.append(card);
+    }
+  }
+  if (!found.length && !mods.error) out.append(h('p', { class: 'note' }, 'No other module answered. Either your adapter cannot reach them, or they need the dealer\'s own protocol. The engine scan above is unaffected.'));
+  if (quiet.length) out.append(h('p', { class: 'note' }, `No answer from: ${quiet.map((r) => r.name).join(', ')}. Not every car has every module.`));
+}
+
+function renderProbe(out, probe) {
+  out.append(h('h2', { class: 'section-title' }, 'Deep module probe', h('span', { class: 'muted small' }, new Date(probe.at).toLocaleString())));
+  out.append(h('div', { class: 'panel' },
+    h('p', {}, `Modules found at addresses: ${probe.found.length ? probe.found.join(', ') : 'none'}. Data records collected: ${probe.records.length}.`),
+    h('p', { class: 'note' }, 'These are raw values in Honda\'s own format. Export them (or let them sync to your PC) so they can be decoded into readings such as transmission fluid temperature.'),
+    h('button', { class: 'btn ghost', type: 'button', onclick: () => download(`obd-probe-${fileStamp(probe.at)}.json`, JSON.stringify(probe, null, 2), 'application/json') }, 'Export probe data')));
+}
+
+async function doProbe() {
+  if (!state.elm) return;
+  const ok = await confirmBox('Deep module probe',
+    'Looks for every module on the car and copies out every data record they will share. It only reads: nothing is changed. It takes about 3–10 minutes; ignition on, engine off or idling. Live data pauses meanwhile.', 'Start probe');
+  if (!ok) return;
+  const btn = $('#btn-probe'); btn.disabled = true;
+  const note = $('#scan-note');
+  try {
+    const probe = await deepProbe(state.elm, { known: state.profile?.modules ?? [], onProgress: (t) => { note.textContent = t; } });
+    const scan = state.lastScan ?? (await store.all('scans'))[0] ?? { id: Date.now(), vehicle: state.vehicle };
+    scan.probe = probe;
+    delete scan.syncedAt;
+    await store.put('scans', scan);
+    state.lastScan = scan;
+    renderScan(scan);
+    note.textContent = `Probe finished: ${probe.found.length} modules, ${probe.records.length} records.`;
+    syncSoon();
+  } catch (e) {
+    note.textContent = `Probe stopped: ${explain(e)}`;
+  } finally { btn.disabled = !state.elm; }
 }
 
 async function doClear() {
@@ -795,6 +867,7 @@ function init() {
     else startTrip();
   });
   $('#btn-scan').addEventListener('click', runScan);
+  $('#btn-probe').addEventListener('click', doProbe);
   $('#btn-clear').addEventListener('click', doClear);
   $('.console').addEventListener('toggle', (e) => { if (e.target.open) renderLog(); });
   $('#btn-copy-log').addEventListener('click', async () => {
@@ -836,7 +909,7 @@ function init() {
     document.body.classList.add('native');
     $('#connect-panel .lede').textContent = 'Turn the key to ON (or start the engine), then pick your adapter from the list. After the first time, the app reconnects by itself whenever you open it near the car.';
   }
-  store.all('scans').then((s) => { if (s[0]) renderScan(s[0]); });
+  store.all('scans').then((s) => { if (s[0]) { state.lastScan = s[0]; renderScan(s[0]); } });
   if (!isNative && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
