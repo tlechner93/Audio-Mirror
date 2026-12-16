@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OBD Mirror</title>
+<meta name="description" content="Reads your car through an ELM327 Bluetooth OBD2 adapter. A full report for every drive, and a deep diagnostic scan.">
+<meta name="theme-color" content="#0E0F11">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@500;600;800&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="bar wrap">
+    <img src="icon.svg" alt="" width="30" height="30">
+    <span class="brand">OBD Mirror</span>
+    <button id="link" class="link-pill" type="button" aria-live="polite">
+      <span class="led" aria-hidden="true"></span><span id="link-text">NO LINK</span>
+    </button>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- LIVE -->
+  <section id="view-live" class="view" data-view="live">
+    <div id="connect-panel" class="panel connect">
+      <p class="eyebrow">Adapter</p>
+      <h1>Plug in, ignition on, <em>connect.</em></h1>
+      <p class="lede">Turn the key to ON (or start the engine), then pick your adapter from the list. Don't pair it in Android's Bluetooth settings first: BLE adapters pair here.</p>
+      <div class="cta">
+        <button class="btn" id="btn-ble" type="button">Connect Bluetooth adapter</button>
+        <button class="btn ghost" id="btn-serial" type="button" hidden>Classic Bluetooth (SPP)</button>
+        <button class="btn ghost" id="btn-demo" type="button">Try the demo car</button>
+      </div>
+      <p class="note" id="support-note" hidden></p>
+      <ol class="steps" id="connect-steps" hidden></ol>
+    </div>
+
+    <div id="live-panel" hidden>
+      <div class="vehicle-line">
+        <span class="mono" id="vehicle-id">—</span>
+        <span class="mono muted" id="vehicle-proto"></span>
+      </div>
+
+      <div class="panel trip-panel">
+        <div>
+          <p class="eyebrow" id="trip-state">Ready</p>
+          <div class="trip-clock mono" id="trip-clock">0:00</div>
+          <div class="trip-sub muted" id="trip-sub">A trip starts when the engine is running.</div>
+        </div>
+        <div class="trip-actions">
+          <button class="btn" id="btn-trip" type="button">Start trip</button>
+          <button class="btn ghost" id="btn-disconnect" type="button">Disconnect</button>
+        </div>
+      </div>
+
+      <div class="gauges" id="gauges"></div>
+
+      <details class="panel console">
+        <summary>Adapter log &amp; terminal</summary>
+        <p class="muted small">Every command and reply. If your adapter won't connect, copy this log: it shows exactly what the adapter said.</p>
+        <pre id="log" class="log"></pre>
+        <form id="term" class="term">
+          <input id="term-input" class="mono" placeholder="e.g. ATI, 0100, 03" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button class="btn ghost" type="submit">Send</button>
+          <button class="btn ghost" type="button" id="btn-copy-log">Copy log</button>
+        </form>
+      </details>
+    </div>
+  </section>
+
+  <!-- TRIPS -->
+  <section id="view-trips" class="view" data-view="trips" hidden>
+    <div id="trip-list-wrap">
+      <p class="eyebrow">Drive reports</p>
+      <h1>Every drive, <em>checked.</em></h1>
+      <div id="trip-list" class="trip-list"></div>
+    </div>
+    <article id="report" class="report" hidden></article>
+  </section>
+
+  <!-- DIAGNOSE -->
+  <section id="view-diag" class="view" data-view="diag" hidden>
+    <p class="eyebrow">Deep scan</p>
+    <h1>What the engine <em>knows.</em></h1>
+    <p class="lede">Reads trouble codes from every module that answers, freeze-frame data, readiness monitors and the engine computer's own self-test results, including per-cylinder misfire counts.</p>
+    <div class="cta">
+      <button class="btn" id="btn-scan" type="button" disabled>Run full scan</button>
+      <button class="btn ghost danger" id="btn-clear" type="button" disabled>Clear codes…</button>
+    </div>
+    <p class="note" id="scan-note">Connect to the car first.</p>
+    <div id="scan-result"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="view-settings" class="view" data-view="settings" hidden>
+    <p class="eyebrow">Settings</p>
+    <h1>Setup</h1>
+    <form id="settings" class="settings panel">
+      <label>Units
+        <select name="units"><option value="imperial">US (mph, °F, mpg)</option><option value="metric">Metric (km/h, °C, L/100 km)</option></select>
+      </label>
+      <label>Fuel price <small class="muted">per gallon or litre, for trip cost</small>
+        <input name="fuelPrice" type="number" step="0.01" min="0" inputmode="decimal" placeholder="e.g. 3.49">
+      </label>
+      <label>Engine size (litres) <small class="muted">only used when the car has no airflow sensor</small>
+        <input name="displacement" type="number" step="0.1" min="0.6" max="8" inputmode="decimal">
+      </label>
+      <label>Fuel
+        <select name="fuel"><option value="auto">Ask the car</option><option value="gasoline">Gasoline</option><option value="diesel">Diesel</option></select>
+      </label>
+      <label class="check"><input type="checkbox" name="autoRecord"> Start and end trips automatically with the engine</label>
+      <label class="check"><input type="checkbox" name="wakeLock"> Keep the screen on while connected</label>
+      <label>Extra BLE service UUID <small class="muted">only if your adapter isn't found; see the log</small>
+        <input name="customService" class="mono" placeholder="e.g. 0000fff0-0000-1000-8000-00805f9b34fb" autocomplete="off" spellcheck="false">
+      </label>
+      <label>Theme
+        <select name="theme"><option value="dark">Dark</option><option value="light">Light</option></select>
+      </label>
+    </form>
+
+    <h2 class="section-title">Send drives to your PC</h2>
+    <form id="sync-form" class="settings panel" onsubmit="return false">
+      <p class="muted small" style="margin:0">Run <span class="mono">OBD Mirror Sync</span> on your PC (see the <span class="mono">pc-sync</span> folder). It shows an address and a pairing code: enter them here. When your phone is on home Wi-Fi with this app open, every drive is copied to the PC automatically. Chrome will ask once to allow access to devices on your local network: say Allow.</p>
+      <label>PC address
+        <input form="settings" name="pcAddress" class="mono" placeholder="e.g. 192.168.1.20:8765" autocomplete="off" spellcheck="false" inputmode="url">
+      </label>
+      <label>Pairing code
+        <input form="settings" name="pcToken" class="mono" placeholder="6 letters from the PC window" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      </label>
+      <div class="cta" style="margin-top:0"><button class="btn ghost" id="btn-sync-test" type="button">Test &amp; sync now</button></div>
+      <p class="note" id="sync-status" style="margin:0" aria-live="polite">Not set up.</p>
+    </form>
+
+    <div class="cta">
+      <button class="btn ghost" id="btn-export-all" type="button">Export all data (JSON)</button>
+      <button class="btn ghost danger" id="btn-wipe" type="button">Delete all trips…</button>
+    </div>
+    <p class="note">Everything stays on this phone. Nothing is uploaded anywhere.</p>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="Sections">
+  <button type="button" data-tab="live" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15a8 8 0 1 1 16 0M12 15l4-5"/></svg>Live</button>
+  <button type="button" data-tab="trips"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 4-6"/></svg>Trips</button>
+  <button type="button" data-tab="diag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h4v4h-4zM6 12h12M8 12v8M16 12v8M12 8v4"/></svg>Diagnose</button>
+  <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>Settings</button>
+</nav>
+
+<dialog id="confirm">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="cta"><button class="btn ghost" value="cancel">Cancel</button><button class="btn" value="ok" id="confirm-ok">OK</button></div>
+  </form>
+</dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
