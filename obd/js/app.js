@@ -1,5 +1,6 @@
 import { Elm327, PROTOCOLS } from './elm327.js';
-import { BleTransport, SerialTransport, support, rememberedBleDevices } from './transports.js';
+import { BleTransport, SerialTransport, NativeBleTransport, support, rememberedBleDevices } from './transports.js';
+import { isNative, startBackgroundService, stopBackgroundService, keepScreenOn, shareFile } from './native.js';
 import { SimulatorTransport } from './simulator.js';
 import { PID_BY_KEY, PIDS, decodePid, formatValue } from './pids.js';
 import { readDtcs, readVehicleInfo, readFreezeFrame, readMode06, misfireSummary, clearCodes } from './diagnostics.js';
@@ -100,7 +101,8 @@ async function connectInner(kind, device) {
   try {
     const transport = kind === 'demo' ? new SimulatorTransport({ latency: 30, driveSeconds: Number(new URLSearchParams(location.search).get('demo-seconds')) || 420 })
       : kind === 'serial' ? new SerialTransport({ log })
-        : new BleTransport({ log, device, extraServices: [state.settings.customService.trim().toLowerCase()] });
+        : isNative ? new NativeBleTransport({ log, deviceId: device?.id, name: device?.name })
+          : new BleTransport({ log, device, extraServices: [state.settings.customService.trim().toLowerCase()] });
     step(kind === 'demo' ? 'Starting the demo car' : 'Opening Bluetooth');
     await transport.connect();
     step(`Connected to ${transport.label}`);
@@ -116,7 +118,7 @@ async function connectInner(kind, device) {
     if (elm.supported.has(0x51)) state.vehicle.fuelType = await elm.readPid(0x51).catch(() => undefined);
     steps.querySelector('li:not(.done)')?.classList.add('done');
     log('info', `Adapter ${info.version}; protocol ${info.protocolName}; ${info.supported.length} PIDs supported`);
-    if (kind === 'ble') localStorage.setItem('obd-last-ble', transport.device?.id ?? '');
+    if (kind === 'ble' && transport.device) localStorage.setItem('obd-last-ble', JSON.stringify({ id: transport.device.id, name: transport.device.name ?? transport.label }));
     onConnected();
   } catch (e) {
     steps.querySelector('li:not(.done)')?.classList.add('fail');
@@ -128,6 +130,8 @@ async function connectInner(kind, device) {
 }
 
 function explain(e) {
+  if (/cancel|no device/i.test(e.message ?? '')) return 'No adapter chosen. If yours wasn\'t in the list: make sure it\'s plugged in, its light is on, and it isn\'t connected to another app.';
+  if (/permission|not authori[sz]ed/i.test(e.message ?? '')) return 'Bluetooth permission was refused. Allow "Nearby devices" for OBD Mirror in Android Settings → Apps.';
   if (e.name === 'NotFoundError') return 'No adapter chosen. If yours wasn\'t in the list: make sure it\'s plugged in, its light is on, and it isn\'t connected to another app.';
   if (e.name === 'SecurityError') return 'Bluetooth was blocked. Open this app over https (not a file) and allow Bluetooth and Location for Chrome.';
   if (e.code === 'UNABLE TO CONNECT') return 'The adapter answered but the car did not. Turn the ignition to ON (or start the engine) and try again.';
@@ -184,24 +188,36 @@ async function disconnect() {
 }
 
 // Reconnect to an adapter Chrome already knows, without the device picker.
+function lastDevice() {
+  const raw = localStorage.getItem('obd-last-ble');
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return { id: raw }; }
+}
+
+let reconnecting = false;
 async function tryAutoReconnect(device) {
+  if (reconnecting) return;
   if (!device) {
-    const id = localStorage.getItem('obd-last-ble');
-    if (!id) return;
-    device = (await rememberedBleDevices()).find((d) => d.id === id);
+    const last = lastDevice();
+    if (!last?.id) return;
+    device = isNative ? last : (await rememberedBleDevices()).find((d) => d.id === last.id);
     if (!device) return;
   }
-  for (let i = 0; i < 40 && !state.elm; i++) {
-    try {
-      if (device.watchAdvertisements) {
-        await device.watchAdvertisements().catch(() => {});
-      }
-      log('info', `Trying to reconnect to ${device.name ?? 'adapter'}…`);
-      await connect('ble', device);
-      if (state.elm) return;
-    } catch { /* keep trying */ }
-    await sleep(15000);
-  }
+  reconnecting = true;
+  try {
+    for (let i = 0; i < 40 && !state.elm; i++) {
+      if (document.visibilityState === 'hidden' && i > 4) { await sleep(15000); continue; }
+      try {
+        if (device.watchAdvertisements) {
+          await device.watchAdvertisements().catch(() => {});
+        }
+        log('info', `Trying to reconnect to ${device.name ?? 'adapter'}…`);
+        await connect('ble', device);
+        if (state.elm) return;
+      } catch { /* keep trying */ }
+      await sleep(15000);
+    }
+  } finally { reconnecting = false; }
 }
 
 // ------------------------------------------------------------------ live
@@ -293,6 +309,7 @@ async function startTrip() {
   });
   state.recorder = rec;
   setLink('rec', 'REC');
+  updateNotice('Started · saved every 15 s', true, true);
   updateTripPanel();
   let done;
   state.finishing = new Promise((r) => { done = r; });
@@ -318,6 +335,7 @@ async function finishTrip(trip, samples, reason) {
   state.recorder = null;
   const s = trip.summary;
   toast(`Trip saved: ${show('distance', s.distanceKm, 1)}, ${duration(s.durationS)}. Health ${s.health}/100.`, 6000);
+  if (state.elm) updateNotice(`Last drive saved: ${show('distance', s.distanceKm, 1)}, health ${s.health}/100`, true, false);
   renderTripList();
   syncSoon();
   if (state.elm && state.settings.autoRecord) watchForEngine();
@@ -361,6 +379,7 @@ function updateTripPanel(sample) {
       const xs = rec.samples;
       for (let i = 1; i < xs.length; i++) km += (((xs[i].speed ?? 0) + (xs[i - 1].speed ?? 0)) / 2) * ((xs[i].t - xs[i - 1].t) / 3600000);
       $('#trip-sub').textContent = `${show('distance', km, 1)} · autosaved every 15 s`;
+      updateNotice(`${clock(sample.t)} · ${show('distance', km, 1)}`);
     }
   } else {
     $('#trip-state').textContent = state.watching ? 'Waiting for engine' : 'Ready';
@@ -495,7 +514,7 @@ async function openReport(id) {
   box.append(h('div', { class: 'cta no-print' },
     h('button', { class: 'btn ghost small', type: 'button', onclick: () => download(`drive-${fileStamp(trip.start)}.csv`, toCsv(samples), 'text/csv') }, 'Export CSV'),
     h('button', { class: 'btn ghost small', type: 'button', onclick: () => download(`drive-${fileStamp(trip.start)}.json`, JSON.stringify({ trip, samples }, null, 1), 'application/json') }, 'Export JSON'),
-    h('button', { class: 'btn ghost small', type: 'button', onclick: () => window.print() }, 'Print / PDF'),
+    isNative ? null : h('button', { class: 'btn ghost small', type: 'button', onclick: () => window.print() }, 'Print / PDF'),
     h('button', { class: 'btn ghost small danger', type: 'button', onclick: async () => {
       if (!await confirmBox('Delete this drive?', 'The report and its data will be removed from this phone.', 'Delete')) return;
       await store.deleteTrip(trip.id); box.hidden = true; $('#trip-list-wrap').hidden = false; renderTripList();
@@ -531,6 +550,7 @@ function toCsv(samples) {
 }
 
 function download(name, text, type) {
+  if (isNative) { shareFile(name, text, type).catch((e) => toast(`Could not export: ${e.message}`)); return; }
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = h('a', { href: url, download: name });
   document.body.append(a); a.click(); a.remove();
@@ -730,10 +750,25 @@ function bindSettings() {
 
 // ------------------------------------------------------------------ misc
 async function requestWakeLock() {
+  if (isNative) {
+    // The app keeps recording with the screen off; the notification keeps it alive.
+    startBackgroundService('OBD Mirror is connected', 'Waiting for the engine to start');
+    if (state.settings.wakeLock) state.wakeLock = (await keepScreenOn(true)) ? { native: true } : null;
+    return;
+  }
   if (!state.settings.wakeLock || !navigator.wakeLock) return;
   try { state.wakeLock = await navigator.wakeLock.request('screen'); } catch { /* not granted */ }
 }
-function releaseWakeLock() { state.wakeLock?.release().catch(() => {}); state.wakeLock = null; }
+function releaseWakeLock() {
+  if (isNative) { keepScreenOn(false); stopBackgroundService(); state.wakeLock = null; return; }
+  state.wakeLock?.release().catch(() => {}); state.wakeLock = null;
+}
+let lastNotice = 0;
+function updateNotice(text, force = false, recording = !!state.recorder?.running) {
+  if (!isNative || (!force && Date.now() - lastNotice < 30000)) return;
+  lastNotice = Date.now();
+  startBackgroundService(recording ? 'Recording your drive' : 'OBD Mirror is connected', text);
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function init() {
@@ -791,13 +826,18 @@ function init() {
     if (document.visibilityState === 'visible') {
       if (state.elm && !state.wakeLock) requestWakeLock();
       if (!state.recorder?.running) syncNow();
+      if (!state.elm && !state.connecting) tryAutoReconnect();
     }
   });
 
   recoverUnfinished().then(() => { renderTripList(); startSyncLoop(); });
   if (support.ble) tryAutoReconnect();
+  if (isNative) {
+    document.body.classList.add('native');
+    $('#connect-panel .lede').textContent = 'Turn the key to ON (or start the engine), then pick your adapter from the list. After the first time, the app reconnects by itself whenever you open it near the car.';
+  }
   store.all('scans').then((s) => { if (s[0]) renderScan(s[0]); });
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (!isNative && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 init();

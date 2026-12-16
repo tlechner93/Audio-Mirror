@@ -1,3 +1,5 @@
+import { BluetoothLe, isNative } from './native.js';
+
 // Ways to reach an ELM327 adapter. Each transport exposes the same small interface:
 //   connect(), write(text), onData(cb), onDisconnect(cb), disconnect(), label
 
@@ -14,8 +16,9 @@ export const BLE_SERVICES = [
 const SPP_UUID = '00001101-0000-1000-8000-00805f9b34fb';
 
 export const support = {
-  ble: typeof navigator !== 'undefined' && !!navigator.bluetooth,
-  serial: typeof navigator !== 'undefined' && !!navigator.serial,
+  native: isNative,
+  ble: isNative || (typeof navigator !== 'undefined' && !!navigator.bluetooth),
+  serial: !isNative && typeof navigator !== 'undefined' && !!navigator.serial,
 };
 
 class Base {
@@ -131,4 +134,87 @@ export class SerialTransport extends Base {
 export async function rememberedBleDevices() {
   if (!navigator.bluetooth?.getDevices) return [];
   try { return await navigator.bluetooth.getDevices(); } catch { return []; }
+}
+
+// The installed Android app: Bluetooth through the native plugin.
+// Values cross the bridge as hex strings.
+const fullUuid = (u) => (typeof u === 'number' ? `0000${u.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb` : String(u).toLowerCase());
+const toHex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+const fromHex = (hex) => {
+  const clean = String(hex ?? '').replace(/[^0-9a-f]/gi, '');
+  const out = new Uint8Array(clean.length >> 1);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  return out;
+};
+
+let bleReady = null;
+export function initNativeBle() {
+  bleReady ??= BluetoothLe.initialize({ androidNeverForLocation: true }).catch((e) => { bleReady = null; throw e; });
+  return bleReady;
+}
+
+export class NativeBleTransport extends Base {
+  constructor({ log = () => {}, deviceId = null, name = null } = {}) {
+    super();
+    this.log = log;
+    this.deviceId = deviceId;
+    this.label = name || 'Bluetooth adapter';
+    this.listeners = [];
+  }
+
+  get device() { return this.deviceId ? { id: this.deviceId, name: this.label } : null; }
+
+  async connect() {
+    await initNativeBle();
+    const enabled = await BluetoothLe.isEnabled().then((r) => r.value).catch(() => true);
+    if (!enabled) {
+      await BluetoothLe.requestEnable().catch(() => {});
+    }
+    if (!this.deviceId) {
+      // Native picker that lists nearby Bluetooth LE devices.
+      const dev = await BluetoothLe.requestDevice({});
+      this.deviceId = dev.deviceId;
+      this.label = dev.name || this.label;
+    }
+    this.listeners.push(await BluetoothLe.addListener(`disconnected|${this.deviceId}`, () => this.emitDisconnect()));
+    await BluetoothLe.connect({ deviceId: this.deviceId, timeout: 12000 });
+    const { services } = await BluetoothLe.getServices({ deviceId: this.deviceId });
+    this.log('info', `Found ${services.length} service(s) on ${this.label}`);
+    const known = new Set([...BLE_SERVICES].map(fullUuid));
+    // Try the known OBD serial services first, then anything else.
+    services.sort((a, b) => Number(known.has(b.uuid.toLowerCase())) - Number(known.has(a.uuid.toLowerCase())));
+    for (const svc of services) {
+      for (const c of svc.characteristics) {
+        const flags = Object.entries(c.properties).filter(([, v]) => v).map(([k]) => k).join(', ');
+        this.log('info', `  service ${svc.uuid} · characteristic ${c.uuid} [${flags}]`);
+      }
+      // Skip the standard GAP/GATT/device-info services.
+      if (/^0000(1800|1801|180a)-/.test(svc.uuid)) continue;
+      const rx = svc.characteristics.find((c) => c.properties.notify || c.properties.indicate);
+      const tx = svc.characteristics.find((c) => c.properties.write || c.properties.writeWithoutResponse);
+      if (rx && tx && !this.rx) { this.service = svc.uuid; this.rx = rx; this.tx = tx; }
+    }
+    if (!this.rx) {
+      throw new Error('This adapter does not expose a serial channel the app recognises. Copy the log and send it over so support can be added.');
+    }
+    this.log('info', `Using ${this.service}: notify ${this.rx.uuid}, write ${this.tx.uuid}`);
+    const decoder = new TextDecoder();
+    const key = `notification|${this.deviceId}|${this.service}|${this.rx.uuid}`;
+    this.listeners.push(await BluetoothLe.addListener(key, (ev) => this.emit(decoder.decode(fromHex(ev?.value), { stream: true }))));
+    await BluetoothLe.startNotifications({ deviceId: this.deviceId, service: this.service, characteristic: this.rx.uuid });
+  }
+
+  async write(text) {
+    const data = new TextEncoder().encode(text);
+    const noResponse = this.tx.properties.writeWithoutResponse;
+    for (let i = 0; i < data.length; i += 20) {
+      const args = { deviceId: this.deviceId, service: this.service, characteristic: this.tx.uuid, value: toHex(data.slice(i, i + 20)) };
+      await (noResponse ? BluetoothLe.writeWithoutResponse(args) : BluetoothLe.write(args));
+    }
+  }
+
+  async disconnect() {
+    try { await BluetoothLe.disconnect({ deviceId: this.deviceId }); } catch { /* already gone */ }
+    for (const l of this.listeners.splice(0)) l.remove?.();
+  }
 }

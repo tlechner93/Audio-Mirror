@@ -1,0 +1,25 @@
+{
+  "appId": "io.github.tlechner93.obdmirror",
+  "appName": "OBD Mirror",
+  "webDir": "www",
+  "backgroundColor": "#0E0F11",
+  "android": {
+    "backgroundColor": "#0E0F11"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": false
+    },
+    "BluetoothLe": {
+      "displayStrings": {
+        "scanning": "Looking for adapters\u2026",
+        "cancel": "Cancel",
+        "availableDevices": "Pick your OBD adapter",
+        "noDeviceFound": "No adapter found. Is it plugged in with the ignition on?"
+      }
+    },
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}

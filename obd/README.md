@@ -4,8 +4,42 @@ A phone app for ELM327 Bluetooth OBD2 adapters, in the Audio Mirror style:
 a full report for every drive, a deep diagnostic scan, and automatic copying of
 every drive to your PC when you get home.
 
-It's a web app (no app store): open it once in **Chrome on Android**, then
-*Add to Home screen* and it behaves like an installed app, offline included.
+It comes two ways from the same code:
+
+- **Android app (APK)**: install it like any app. Records in the background
+  with the screen off (a notification shows while the adapter is connected),
+  and reconnects to your adapter by itself when you open it.
+- **Web app**: open it in Chrome on Android and *Add to Home screen*. No
+  install, but the screen must stay on while driving.
+
+## Installing the APK
+
+1. Download `OBD-Mirror-1.0.apk` on the phone and tap it.
+2. Android asks to allow installing from that app (Files, Chrome or Claude):
+   allow it once. Play Protect may warn that it doesn't recognise the
+   developer: tap *More details → Install anyway*. That's expected for an
+   app that isn't from the Play Store.
+3. Open **OBD Mirror**, plug in the adapter, ignition on, tap **Connect
+   Bluetooth adapter**, allow *Nearby devices* and *Notifications*.
+4. Optional, for long drives: Android Settings → Apps → OBD Mirror →
+   Battery → **Unrestricted**, so the phone never pauses it mid-drive.
+
+Updates must be signed with the same key as the installed app, or Android
+refuses them and you'd have to uninstall, which deletes drives not yet sent to
+the PC. Keep the signing key file you were given somewhere safe.
+
+### Building the APK
+
+Needs Node 24, JDK 21 and the Android SDK (platform 37). Put a
+`keystore.properties` (storeFile, storePassword, keyAlias, keyPassword) in
+`android/`, then:
+
+```
+npm install
+npm run build:apk        # → android/app/build/outputs/apk/release/app-release.apk
+```
+
+Without `keystore.properties` the release APK is unsigned.
 
 ## What it does
 
@@ -91,10 +125,9 @@ If yours connects but nothing works:
 
 ## Limits worth knowing
 
-- **The app must be open while you drive**, screen on (it keeps the screen
-  awake itself). Android doesn't let web apps use Bluetooth in the background.
-  A phone mount and charger make this painless. If you'd rather it run fully in
-  the background, the same code can be wrapped as a native Android app later.
+- **Web version only:** the app must stay open with the screen on while you
+  drive; browsers don't allow Bluetooth in the background. The APK doesn't
+  have this limit.
 - Reconnect without the picker works when Chrome remembers the adapter;
   otherwise tap Connect once per drive.
 - Generic OBD2 covers the engine and emissions systems. ABS, airbag and
@@ -119,6 +152,9 @@ js/analysis.js             the report: summary numbers and findings
 js/charts.js, units.js     charts, unit conversion
 js/store.js, sync.js       IndexedDB, phone → PC sync
 js/simulator.js            a fake car behind a fake ELM327 (demo + tests)
+js/native.js               Android: background service, keep-awake, share sheet
+android/                   the Android app project (Capacitor)
+fonts/                     bundled Saira / Source Sans 3 / JetBrains Mono
 pc-sync/                   the PC receiver
 ```
 
