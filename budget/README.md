@@ -9,8 +9,14 @@ packages; needs Node 22.13 or newer.
 
 ## Run it
 
-    cd budget
-    cp .env.example .env     # then set APP_PASSWORD and APP_SECRET
+Install the current LTS version of [Node.js](https://nodejs.org).
+
+**Windows:** double-click `start.bat`. The first time, it asks you to choose a
+password; then it opens the app. Keep the black window open while you use it.
+
+**Mac or Linux:**
+
+    npm run setup            # once
     npm start                # http://127.0.0.1:3000
 
 "Try sample data" and CSV import work without a Plaid account.
@@ -26,20 +32,30 @@ packages; needs Node 22.13 or newer.
 
 ## Use it on your phone
 
-By default only this computer can open the app. To reach it from your phone, run
-it somewhere that gives it an HTTPS address (a private network such as
-Tailscale, or a host with a persistent disk for `data/`). Then use "Add to Home
-Screen". Don't expose it over plain HTTP.
+[Tailscale](https://tailscale.com) makes a private connection between your own
+devices. The app stays on your computer and is not put on the public internet.
 
-For banks that redirect to their own sign-in page on a phone, set
-`PLAID_REDIRECT_URI` to your app's HTTPS address and register the same address in
-the Plaid dashboard.
+1. Install Tailscale on the computer and the phone, signed in to the same account.
+2. With the app running, on the computer run `tailscale serve --bg 3000`.
+   Follow its prompt if it asks you to enable HTTPS.
+3. It prints an `https://….ts.net` address. Open it on your phone, sign in, and
+   use "Add to Home Screen".
+
+The computer has to be on, awake and running the app. To start it automatically
+on Windows, press Win+R, enter `shell:startup`, and put a shortcut to
+`start.bat` there.
+
+Some banks send a phone away to their own sign-in page. For those, put your
+`https://….ts.net/` address in `PLAID_REDIRECT_URI` in `.env`, add the same
+address to the allowed redirect URIs in the Plaid dashboard, and restart. Or
+simply link banks on the computer.
 
 ## Your data
 
 - Everything is stored in `data/budget.db` on the machine running the app. Back
   it up. Transactions in it are not encrypted; bank access tokens are.
 - Your bank password is typed into Plaid's window and never reaches this app.
+- Linked banks refresh when the app starts and every 6 hours after.
 - Sign-ins end after 12 hours or when the app restarts.
 
 ## Test

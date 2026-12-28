@@ -7,6 +7,7 @@ import { plaidClient, saveAccounts, syncItem, cents } from './plaid.js';
 import { CATEGORIES, NOT_SPENDING } from './categories.js';
 import { readStatement, isoDate } from './csv.js';
 import { loadSample } from './sample.js';
+import { recurringBills } from './recurring.js';
 
 const STATIC = {
   '/': ['index.html', 'text/html'],
@@ -14,6 +15,8 @@ const STATIC = {
   '/style.css': ['style.css', 'text/css'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
+  '/icon-180.png': ['icon-180.png', 'image/png'],
+  '/icon-512.png': ['icon-512.png', 'image/png'],
 };
 const CSP = [
   "default-src 'self'",
@@ -45,6 +48,28 @@ export function createApp(config) {
     return call;
   };
   const getItem = (id) => db.prepare('SELECT * FROM items WHERE id=?').get(id) ?? (() => { throw fail(404, 'Unknown bank.'); })();
+
+  let queue = Promise.resolve();
+  function syncAll() {
+    const run = queue.then(async () => {
+      const results = [];
+      for (const item of db.prepare('SELECT * FROM items').all()) results.push(await syncOne(item));
+      return results;
+    });
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  function exportCsv() {
+    // A leading =, +, - or @ would be run as a formula by spreadsheet apps.
+    const text = (v) => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replaceAll('"', '""')}"`;
+    const rows = db.prepare(`
+      SELECT t.date, t.name, t.amount, COALESCE(t.user_category, t.category) AS category, a.name AS account
+      FROM transactions t JOIN accounts a ON a.id = t.account_id ORDER BY t.date`).all();
+    return ['Date,Description,Amount,Category,Account', ...rows.map((r) =>
+      [r.date, text(r.name), (-r.amount / 100).toFixed(2), text(r.category), text(r.account)].join(','))]
+      .join('\r\n') + '\r\n';
+  }
 
   async function syncOne(item) {
     try {
@@ -81,6 +106,7 @@ export function createApp(config) {
       budgeted: Object.values(budgets).reduce((a, b) => a + b, 0),
       accounts: db.prepare('SELECT id, name, mask, type, balance, credit_limit, source, item_id FROM accounts ORDER BY name').all(),
       history: history(month),
+      bills: recurringBills(db, month),
       scores: db.prepare('SELECT * FROM scores ORDER BY date, source').all(),
       items: db.prepare('SELECT id, institution, error, synced_at FROM items').all(),
       allCategories: CATEGORIES,
@@ -128,11 +154,7 @@ export function createApp(config) {
       return syncOne(getItem(got.item_id));
     },
 
-    'POST /api/sync': async () => {
-      const results = [];
-      for (const item of db.prepare('SELECT * FROM items').all()) results.push(await syncOne(item));
-      return { results };
-    },
+    'POST /api/sync': async () => ({ results: await syncAll() }),
 
     'POST /api/unlink': async ({ itemId }) => {
       const item = getItem(itemId);
@@ -262,7 +284,7 @@ export function createApp(config) {
       const [file, type] = STATIC[url.pathname];
       const body = await readFile(new URL(`../public/${file}`, import.meta.url));
       res.writeHead(200, {
-        'Content-Type': `${type}; charset=utf-8`, 'Content-Security-Policy': CSP,
+        'Content-Type': type === 'image/png' ? type : `${type}; charset=utf-8`, 'Content-Security-Policy': CSP,
         'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       });
       return res.end(body);
@@ -285,6 +307,13 @@ export function createApp(config) {
       sessions.delete(id);
       return json(200, { ok: true }, { 'Set-Cookie': cookie(req, '', 0) });
     }
+    if (req.method === 'GET' && url.pathname === '/api/export') {
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',
+        'Content-Disposition': 'attachment; filename="budget-transactions.csv"',
+      });
+      return res.end(exportCsv());
+    }
     const route = routes[`${req.method} ${url.pathname}`];
     if (!route) throw fail(404, 'Not found.');
     const body = req.method === 'POST' ? await readJson(req) : {};
@@ -299,6 +328,14 @@ export function createApp(config) {
       res.end(JSON.stringify({ error: e.expose ? e.message : 'Something went wrong.' }));
     });
   });
-  server.on('close', () => db.close());
+  let timer;
+  if (call) {
+    const refresh = () => syncAll().catch((e) => console.error('Automatic refresh failed:', e.message));
+    server.once('listening', () => {
+      refresh();
+      timer = setInterval(refresh, 6 * 60 * 60 * 1000);
+    });
+  }
+  server.on('close', () => { clearInterval(timer); db.close(); });
   return server;
 }

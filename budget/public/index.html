@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
-<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-180.png">
 </head>
 <body>
 <main>
@@ -38,6 +38,12 @@
         <input name="amount" type="number" min="0" step="0.01" placeholder="Monthly limit" aria-label="Monthly limit" required>
         <button>Set budget</button>
       </form>
+    </section>
+
+    <section>
+      <h2>Monthly bills</h2>
+      <p id="bills-total"></p>
+      <ul id="bills"></ul>
     </section>
 
     <section>
@@ -97,6 +103,7 @@
       </details>
       <input type="search" id="search" placeholder="Search" aria-label="Search transactions">
       <ul id="transactions"></ul>
+      <p><a href="/api/export" download>Download all transactions (CSV)</a></p>
     </section>
   </div>
   <p id="message" role="status"></p>

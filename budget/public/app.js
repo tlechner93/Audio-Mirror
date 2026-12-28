@@ -64,6 +64,7 @@ async function refresh() {
     }
   }
   drawHistory();
+  drawBills();
   drawScores();
 
   $('accounts').replaceChildren(...data.accounts.map((a) => el('li', { className: 'line' },
@@ -89,6 +90,16 @@ async function refresh() {
 
   $('sample').textContent = data.accounts.some((a) => a.source === 'sample') ? 'Remove sample data' : 'Try sample data';
   drawTransactions();
+}
+
+function drawBills() {
+  const total = data.bills.reduce((sum, b) => sum + b.amount, 0);
+  $('bills-total').textContent = data.bills.length
+    ? `About ${money(total)} a month in repeating charges.`
+    : 'Charges that repeat for 3 months or more will show up here.';
+  $('bills').replaceChildren(...data.bills.map((b) => el('li', {},
+    el('div', { className: 'line' }, el('b', {}, b.name), el('span', {}, money(b.amount))),
+    el('small', {}, `${b.category} · around day ${b.day} · last charged ${b.last}`))));
 }
 
 function drawHistory() {

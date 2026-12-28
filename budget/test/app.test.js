@@ -110,3 +110,19 @@ test('manual expenses, 12-month history and credit scores', async (t) => {
   await api('expense/delete', { id: dec.transactions[0].id });
   assert.equal((await api('summary?month=2025-12')).transactions.length, 0);
 });
+
+test('finds monthly bills and exports safely', async (t) => {
+  const app = createApp(config);
+  const base = await listen(app);
+  t.after(() => app.close());
+  const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: config.password }) });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const csv = 'Date,Description,Amount\n2026-01-05,Gym,-30\n2026-02-05,Gym,-30\n2026-03-05,Gym,-31\n'
+    + '2026-01-02,=HYPERLINK(1),-5\n2026-02-09,Cafe,-4\n2026-03-01,Cafe,-40\n2026-03-02,Cafe,-12\n';
+  await fetch(`${base}/api/import`, { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ csv, accountName: 'A' }) });
+  const s = await (await fetch(`${base}/api/summary?month=2026-03`, { headers: { cookie } })).json();
+  assert.deepEqual(s.bills.map((b) => [b.name, b.amount, b.day]), [['Gym', 3000, 5]]);
+  assert.equal((await fetch(`${base}/api/export`)).status, 401);
+  const out = await (await fetch(`${base}/api/export`, { headers: { cookie } })).text();
+  assert.match(out, /"'=HYPERLINK\(1\)",-5\.00/);
+});

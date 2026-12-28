@@ -26,4 +26,5 @@ input, select, button { font: inherit; padding: 8px 10px; border-radius: 8px; bo
 button { background: var(--accent); border-color: var(--accent); color: var(--card); cursor: pointer; }
 button.quiet { background: transparent; color: var(--text); border-color: var(--line); }
 details { margin-top: 12px; }
+a { color: var(--accent); }
 #message:not(:empty) { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 24px)); background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: 10px; }
