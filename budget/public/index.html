@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Budget</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon.svg">
+</head>
+<body>
+<main>
+  <form id="login" hidden>
+    <h1>My Budget</h1>
+    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button>Sign in</button>
+  </form>
+
+  <div id="app" hidden>
+    <header>
+      <h1>My Budget</h1>
+      <input type="month" id="month" aria-label="Month">
+      <button id="logout" class="quiet">Sign out</button>
+    </header>
+
+    <section class="totals">
+      <div><span>Spent</span><strong id="spending"></strong></div>
+      <div><span>Income</span><strong id="income"></strong></div>
+      <div><span>Budgeted</span><strong id="budgeted"></strong></div>
+    </section>
+
+    <section>
+      <h2>Budgets</h2>
+      <ul id="categories"></ul>
+      <form id="budget" class="row">
+        <select name="category" aria-label="Category"></select>
+        <input name="amount" type="number" min="0" step="0.01" placeholder="Monthly limit" aria-label="Monthly limit" required>
+        <button>Set budget</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Last 12 months</h2>
+      <ul id="history"></ul>
+    </section>
+
+    <section>
+      <h2>Credit score</h2>
+      <p id="utilization"></p>
+      <ul id="scores"></ul>
+      <form id="score" class="row">
+        <input name="score" type="number" min="300" max="850" placeholder="Score" aria-label="Score" required>
+        <input name="source" list="sources" placeholder="Where from" aria-label="Where the score came from" required>
+        <datalist id="sources"><option value="Experian"></option><option value="Equifax"></option><option value="TransUnion"></option><option value="My card app"></option></datalist>
+        <input name="date" type="date" aria-label="Date checked" required>
+        <button>Save score</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Accounts</h2>
+      <ul id="accounts"></ul>
+      <div class="row">
+        <button id="link">Link a bank or card</button>
+        <button id="sync" class="quiet">Refresh</button>
+        <button id="sample" class="quiet"></button>
+      </div>
+      <details>
+        <summary>Import a CSV statement instead</summary>
+        <form id="import" class="row">
+          <input name="accountName" placeholder="Account name" aria-label="Account name" required>
+          <select name="accountType" aria-label="Account type">
+            <option value="depository">Bank account</option><option value="credit">Credit card</option>
+          </select>
+          <select name="spendingSign" aria-label="How purchases appear">
+            <option value="negative">Purchases are negative</option>
+            <option value="positive">Purchases are positive</option>
+          </select>
+          <input name="file" type="file" accept=".csv,text/csv" aria-label="CSV file" required>
+          <button>Import</button>
+        </form>
+      </details>
+    </section>
+
+    <section>
+      <h2>Transactions</h2>
+      <details>
+        <summary>Add a cash or other expense</summary>
+        <form id="expense" class="row">
+          <input name="name" placeholder="What was it?" aria-label="Description" required>
+          <input name="amount" type="number" min="0.01" step="0.01" placeholder="Amount" aria-label="Amount" required>
+          <select name="category" aria-label="Category"></select>
+          <input name="date" type="date" aria-label="Date" required>
+          <button>Add</button>
+        </form>
+      </details>
+      <input type="search" id="search" placeholder="Search" aria-label="Search transactions">
+      <ul id="transactions"></ul>
+    </section>
+  </div>
+  <p id="message" role="status"></p>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

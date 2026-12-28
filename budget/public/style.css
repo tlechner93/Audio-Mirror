@@ -1,0 +1,29 @@
+:root { --bg:#f5f6f8; --card:#fff; --text:#16181d; --muted:#5d6470; --line:#e1e4ea; --accent:#1f6f54; --bad:#b3261e; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg:#101216; --card:#191c22; --text:#e8eaed; --muted:#9aa1ac; --line:#2b2f37; --accent:#5cc2a0; --bad:#ff8a80; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 640px; margin: 0 auto; padding: 16px; }
+header, .line, .row { display: flex; gap: 8px; align-items: center; }
+header h1 { margin-right: auto; }
+h1 { font-size: 1.35rem; } h2 { font-size: 1.05rem; margin-top: 0; }
+.line { justify-content: space-between; }
+.row { flex-wrap: wrap; margin-top: 12px; }
+section, #login { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+#login { display: grid; gap: 12px; margin-top: 15vh; }
+.totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.totals span, small { display: block; color: var(--muted); font-size: .85rem; }
+.totals strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+li span { font-variant-numeric: tabular-nums; }
+progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.over small { color: var(--bad); font-weight: 600; }
+.over progress { accent-color: var(--bad); }
+.in { color: var(--accent); }
+input, select, button { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); max-width: 100%; }
+#search { width: 100%; }
+button { background: var(--accent); border-color: var(--accent); color: var(--card); cursor: pointer; }
+button.quiet { background: transparent; color: var(--text); border-color: var(--line); }
+details { margin-top: 12px; }
+#message:not(:empty) { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 24px)); background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: 10px; }
