@@ -1,0 +1,4 @@
+form, label { display: grid; gap: 8px; }
+form { gap: 12px; }
+h2 { margin: 8px 0 0; }
+#error { color: var(--bad); }

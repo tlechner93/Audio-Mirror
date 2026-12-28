@@ -7,7 +7,16 @@ expenses and a credit score log (scores are typed in: there is no automatic
 feed for a personal app). Works in a phone or computer browser. No third-party
 packages; needs Node 22.13 or newer.
 
-## Run it
+## Windows program
+
+Double-click `install.bat` once (needs [Node.js](https://nodejs.org) and an
+internet connection). It builds "My Budget" and adds desktop and Start menu
+shortcuts. Setup happens inside the program, and it keeps its data in
+`%APPDATA%\My Budget`. Phone access works while the program is open.
+Keep this folder where it is: the shortcuts point into it. To update, close the
+program and run `install.bat` again.
+
+## Run it in a browser instead
 
 Install the current LTS version of [Node.js](https://nodejs.org).
 

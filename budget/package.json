@@ -3,10 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "setup": "node setup.js",
     "start": "node --env-file-if-exists=.env server.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "desktop": "electron .",
+    "package": "electron-packager . \"My Budget\" --platform=win32 --arch=x64 --out=dist --overwrite --asar --icon=public/icon.ico --ignore=\"^/(data|test|dist)($|/)\" --ignore=\"^/\\.env\""
+  },
+  "main": "desktop/main.js",
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
   }
 }

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<title>My Budget settings</title>
+<link rel="stylesheet" href="../public/style.css">
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<main>
+  <form id="form">
+    <h1 id="title">Settings</h1>
+    <label><span id="password-label">New password (leave blank to keep)</span>
+      <input type="password" name="password" autocomplete="new-password"></label>
+    <label>Type it again <input type="password" name="confirm" autocomplete="new-password"></label>
+    <h2>Bank linking (optional)</h2>
+    <small>Keys from dashboard.plaid.com. You can add them later under File &gt; Settings.</small>
+    <label>Plaid client ID <input name="clientId" autocomplete="off"></label>
+    <label>Plaid secret <input type="password" name="plaidSecret" autocomplete="off"></label>
+    <label>Type of keys <select name="plaidEnv">
+      <option value="sandbox">Sandbox (fake test banks)</option>
+      <option value="production">Production (real banks)</option>
+    </select></label>
+    <label>Redirect address (only for phone bank sign-in) <input name="redirectUri" placeholder="https://…ts.net/"></label>
+    <button>Save and open</button>
+    <p id="error" role="alert"></p>
+  </form>
+</main>
+<script src="settings.js"></script>
+</body>
+</html>
